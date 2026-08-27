@@ -1,6 +1,6 @@
 [package]
 name = "baseten"
-version = "0.1.0"
+version = "0.1.1"
 description = "Native Baseten deployment provider for Kujo."
 license = "MIT"
 authors = ["Kujolang <contact@kujolang.ai>"]
