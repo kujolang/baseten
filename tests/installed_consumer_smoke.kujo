@@ -1,0 +1,2 @@
+test_setup { from baseten import create_client, baseten_provider }
+test "installed exports resolve" { assert_equal(create_client({"model": "d"})["model"], "d"); assert_equal(baseten_provider({})["name"], "baseten") }

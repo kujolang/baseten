@@ -1,0 +1,2 @@
+test_setup { from src.provider import baseten_provider, baseten_driver }
+test "driver contract" { p := baseten_provider({"model": "deployment"}); d := baseten_driver(); assert_equal(d["version"], "1.0.0"); assert_equal(d["encode_chat"]({"provider": p, "messages": [], "resolved_options": {}})["url"], "https://inference.baseten.co/v1/chat/completions") }

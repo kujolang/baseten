@@ -1,0 +1,4 @@
+test_setup { from src.baseten import create_client, chat }
+test "deployment chat request uses bearer auth" { c := create_client({"api_key": "fixture", "model": "deployment", "transport": func(url, options) { assert_equal(contains(url, "/chat/completions"), 1); assert_equal(options["_headers"]["Authorization"], "Bearer fixture"); return Ok({"_status": 200, "_body": "{\"choices\":[]}"}) }}); assert_true(chat(c, {"messages": []})["ok"]) }
+test "custom HTTPS deployment endpoint works" { c := create_client({"base_url": "https://deployment.example", "transport": func(url, options) { return Ok({"_status": 200, "_body": "{}"}) }}); assert_true(chat(c, {})["ok"]) }
+test "unsafe endpoint rejected" { assert_true(create_client({"base_url": "http://remote.example"})["validation_error"] != "") }
