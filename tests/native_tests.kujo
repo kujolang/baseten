@@ -2,3 +2,27 @@ test_setup { from src.baseten import create_client, chat }
 test "deployment chat request uses bearer auth" { c := create_client({"api_key": "fixture", "model": "deployment", "transport": func(url, options) { assert_equal(contains(url, "/chat/completions"), 1); assert_equal(options["_headers"]["Authorization"], "Bearer fixture"); return Ok({"_status": 200, "_body": "{\"choices\":[]}"}) }}); assert_true(chat(c, {"messages": []})["ok"]) }
 test "custom HTTPS deployment endpoint works" { c := create_client({"base_url": "https://deployment.example", "transport": func(url, options) { return Ok({"_status": 200, "_body": "{}"}) }}); assert_true(chat(c, {})["ok"]) }
 test "unsafe endpoint rejected" { assert_true(create_client({"base_url": "http://remote.example"})["validation_error"] != "") }
+
+test "custom HTTPS path stays canonical and no redirect follows the fixture credential" {
+    c := create_client({"base_url":" https://deployment.example/production/sync/v1/ ", "api_key":"fixture-key", "model":"default-model", "transport":func(url, options) {
+        assert_equal(url, "https://deployment.example/production/sync/v1/chat/completions")
+        assert_equal(options["redirects"], "none")
+        assert_equal(parse_json(options["_body"])["model"], "default-model")
+        return Ok({"_status":200, "_body":"{}"})
+    }})
+    payload := {"messages":[]}
+    assert_true(chat(c, payload)["ok"])
+    assert_equal(has_key(payload,"model"), 0)
+}
+
+test "malformed successful response fails and structured errors redact the fixture key" {
+    c := create_client({"api_key":"fixture-key", "model":"deployment", "transport":func(url, options) {
+        return Ok({"_status":200,"_body":"not JSON"})
+    }})
+    assert_equal(chat(c,{})["ok"], false)
+    c["transport"] := func(url, options) { return Ok({"_status":403,"_body":"{\"error\":{\"code\":\"forbidden\",\"details\":[\"fixture-key\"]}}"}) }
+    rejected := chat(c,{})
+    assert_equal(rejected["status_code"],403)
+    assert_equal(rejected["data"]["error"]["code"],"forbidden")
+    assert_equal(rejected["data"]["error"]["details"][0],"[REDACTED]")
+}
