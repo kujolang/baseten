@@ -1,4 +1,9 @@
 from baseten import create_client, chat
 client := create_client({"model": "my-deployment"})
 result := chat(client, {"messages": [{"role": "user", "content": "Say hello."}]})
-print(result["data"])
+if result["ok"] {
+    print(result["data"])
+} else {
+    eprint("Baseten request failed.")
+    exit(1)
+}

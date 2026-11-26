@@ -5,8 +5,8 @@
 [![built with Kujo](https://img.shields.io/badge/built%20with-Kujo-black)](https://github.com/kujolang/kujo)
 
 Baseten model deployment provider for Kujo with OpenAI-compatible inference,
-deployment endpoint configuration, streaming-ready request semantics, and
-provider-native metadata.
+explicit deployment endpoints, native JSON responses, and AI SDK streaming.
+The native HTTPS redirect policy requires Kujo 1.2.0 or newer.
 
 ## Install
 
@@ -28,7 +28,12 @@ client := create_client({
 result := chat(client, {
     "messages": [{"role": "user", "content": "Say hello."}],
 })
-print(result["data"])
+if result["ok"] {
+    print(result["data"])
+} else {
+    eprint("Baseten request failed.")
+    exit(1)
+}
 ```
 
 ## Native Provider API
@@ -55,22 +60,22 @@ result := chat(client, {
 
 ## AI SDK integration
 
-Baseten chat uses the public OpenAI-compatible driver. Deployment endpoint
-configuration and native response metadata remain provider-owned.
+The Baseten driver uses the AI SDK's OpenAI-compatible response normalization.
+It forwards the resolved chat options and supports tool calls and streaming.
+For streamed responses, call `chat_completion_stream`.
 
 ```kujo
 from baseten import baseten_provider
-from ai_sdk import generate_text
+from src.ai_sdk import create_client, create_message, chat_completion
 
-provider := baseten_provider({"model": "my-deployment"})
-result := generate_text(provider, {"messages": [{"role": "user", "content": "Hello."}]})
-print(result["text"])
+client := create_client(baseten_provider({"model": "my-deployment"}), env("BASETEN_API_KEY"))
+result := chat_completion(client, [create_message("user", "Hello.")], {})
+if result["ok"] { print(result["output_text"]) }
 ```
 
 ## Authentication and security
 
-Set `BASETEN_API_KEY`. Credentials are sent only to approved Baseten HTTPS
-endpoints, with embedded-credential rejection and redacted errors.
+Set `BASETEN_API_KEY`. Native requests use the configured HTTPS base URL and keep redirects disabled. Configure `base_url` explicitly for a deployment or proxy you trust. Native error details redact the API key.
 
 ## Testing and docs
 
@@ -78,4 +83,4 @@ endpoints, with embedded-credential rejection and redacted errors.
 bash scripts/release_quality_gate.sh
 ```
 
-See [`docs/`](docs/) for implementation and conformance evidence.
+Install the pinned Kennel dependency first, or set `AI_SDK_ROOT` to an existing AI SDK checkout. See [`docs/`](docs/) for implementation and conformance evidence.
