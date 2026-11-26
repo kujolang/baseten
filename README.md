@@ -10,6 +10,8 @@ The native HTTPS redirect policy requires Kujo 1.2.0 or newer.
 
 ## Install
 
+The current package requires Kujo 1.6.0 or newer.
+
 ```bash
 kujo kennel add github:kujolang/baseten@v0.1.1
 kujo kennel install
