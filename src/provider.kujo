@@ -1,10 +1,85 @@
-func get(o, k, f) { if type(o) == "dict" && has_key(o, k) { return o[k] }; return f }
-func provider_impl(config) { if type(config) != "dict" { config := {} }; return {"name": "baseten", "base_url": get(config, "base_url", "https://inference.baseten.co/v1"), "chat_path": "/chat/completions", "api_key_env": "BASETEN_API_KEY", "default_model": get(config, "model", ""), "capabilities": {"streaming": true, "tool_calls": true}, "driver": driver()} }
-func describe(p) { return {"id": "baseten-openai-compatible", "protocol": "baseten-deployment-openai-compatible", "auth": {"mode": "bearer"}, "capabilities": p["capabilities"]} }
-func validate(p) { return {"ok": true, "errors": []} }
-func encode_chat(ctx) { o := ctx["resolved_options"]; return {"url": ctx["provider"]["base_url"] + "/chat/completions", "method": "POST", "headers": {"Content-Type": "application/json"}, "protected_headers": ["Authorization", "Content-Type"], "body": to_json({"model": get(o, "model", ctx["provider"]["default_model"]), "messages": ctx["messages"], "stream": get(o, "stream", false)}), "stream_mode": get(o, "stream", false)} }
-func decode_chat(ctx) { d := ctx["data"]; cs := get(d, "choices", []); first := {}; if len(cs) > 0 { first := cs[0] }; m := get(first, "message", {}); return {"ok": true, "request_id": get(d, "id", ""), "model": get(d, "model", ctx["fallback_model"]), "output_text": get(m, "content", ""), "finish_reason": get(first, "finish_reason", "stop"), "tool_calls": get(m, "tool_calls", []), "usage": get(d, "usage", {}), "raw_provider": d} }
-func decode_error(ctx) { d := ctx["data"]; if type(d) != "dict" || has_key(d, "error") == 0 { return {"ok": false, "matched": false} }; return {"ok": false, "matched": true, "category": "provider", "message": get(d, "error", "Baseten request failed"), "provider_code": "baseten_error", "raw_provider": d} }
-func driver() { return {"contract": "ai-sdk-provider-driver", "version": "1.0.0", "id": "baseten-openai-compatible", "describe": describe, "validate": validate, "encode_chat": encode_chat, "decode_chat": decode_chat, "decode_error": decode_error} }
+from src.baseten import baseten_endpoint
+from src.ai_sdk import normalize_non_stream_success, normalize_stream_success, parse_sse_chunks_contract, parse_sse_contract
+
+func get(value, key, fallback) {
+    if type(value) == "dict" && has_key(value, key) { return value[key] }
+    return fallback
+}
+
+func provider_impl(config) {
+    base := baseten_endpoint(get(config,"base_url","https://inference.baseten.co/v1"))
+    problem := ""
+    if base == "" { problem = "Baseten base URL must be an HTTPS deployment URL." }
+    return {"name":"baseten","base_url":base,"chat_path":"/chat/completions","api_key_env":"BASETEN_API_KEY","default_model":get(config,"model",""),"capabilities":{"streaming":true,"tool_calls":true},"driver":driver(),"validation_error":problem}
+}
+
+func describe(provider) {
+    return {"id":"baseten-openai-compatible","protocol":"baseten-deployment-openai-compatible","auth":{"mode":"bearer"},"capabilities":provider["capabilities"]}
+}
+
+func validate(provider) {
+    if get(provider,"base_url","") == "" { return {"ok":false,"errors":[{"field":"base_url","message":"Baseten base URL must be HTTPS."}]} }
+    return {"ok":true,"errors":[]}
+}
+
+func encode_chat(context) {
+    options := context["resolved_options"]
+    provider := context["provider"]
+    payload := get(context,"payload",null)
+    if type(payload) != "dict" {
+        payload = {"model":get(options,"model",provider["default_model"]),"messages":context["messages"],"stream":get(options,"stream",false)}
+    }
+    headers := {"Content-Type":"application/json"}
+    credential := get(context,"credential","")
+    if credential != "" { headers["Authorization"] := "Bearer "+credential }
+    return {"url":provider["base_url"]+"/chat/completions","method":"POST","headers":headers,"protected_headers":["Authorization","Content-Type"],"body":to_json(payload),"stream_mode":get(payload,"stream",false)}
+}
+
+func decode_chat(context, normalize, field) {
+    data := context["data"]
+    if type(data) != "dict" || has_key(data,"error") == 1 { return {"ok":false} }
+    normalized := normalize({"provider":{"name":"baseten"}},field(context,"status_code",0),data,context["fallback_model"])
+    normalized["raw_provider"] := normalized["raw"]
+    return normalized
+}
+
+func decode_stream(context, parse_chunks, parse_body, normalize, field) {
+    events := []
+    chunks := field(context,"chunks",[])
+    if type(chunks) == "array" && len(chunks)>0 { events = parse_chunks(chunks) }
+    if len(events) == 0 { events = parse_body(field(context,"body_text","")) }
+    if len(events) == 0 { return {"ok":false} }
+    for event in events { if type(event) != "dict" || has_key(event,"error") == 1 { return {"ok":false} } }
+    normalized := normalize({"provider":{"name":"baseten"}},field(context,"status_code",0),events,context["fallback_model"])
+    normalized["raw_provider"] := normalized["raw"]
+    return normalized
+}
+
+func decode_error(context) {
+    data := context["data"]
+    if type(data) != "dict" || has_key(data,"error") == 0 { return {"ok":false,"matched":false} }
+    error := data["error"]
+    message := get(error,"message",error)
+    if type(message) != "string" { message = "Baseten request failed." }
+    return {"ok":false,"matched":true,"category":"provider","message":message,"provider_code":get(error,"code","baseten_error"),"raw_provider":data}
+}
+
+func driver() {
+    // Bind SDK functions in the hooks' closures for imported module execution.
+    normalize_chat := normalize_non_stream_success
+    normalize_stream := normalize_stream_success
+    parse_chunks := parse_sse_chunks_contract
+    parse_body := parse_sse_contract
+    field := get
+    chat_decoder := decode_chat
+    stream_decoder := decode_stream
+    return {
+        "contract":"ai-sdk-provider-driver","version":"1.0.0","id":"baseten-openai-compatible",
+        "describe":describe,"validate":validate,"encode_chat":encode_chat,"decode_error":decode_error,
+        "decode_chat":func(context) { return chat_decoder(context,normalize_chat,field) },
+        "decode_stream":func(context) { return stream_decoder(context,parse_chunks,parse_body,normalize_stream,field) }
+    }
+}
+
 export baseten_provider := provider_impl
 export baseten_driver := driver
