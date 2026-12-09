@@ -63,6 +63,7 @@ func chat_request(client, options) {
     if has_key(payload,"model") == 0 { payload["model"] := get(client,"model","") }
 
     result := transport(base+"/chat/completions",{"method":"POST","timeout":get(client,"timeout",60.0),"redirects":"none","_headers":headers,"_body":to_json(payload)})
+    if type(result) != "result" { return {"ok":false,"message":"Baseten transport must return a Result."} }
     match result {
         case Err(error): { return {"ok":false,"message":redact(to_string(error),key)} }
         case Ok(response): {
