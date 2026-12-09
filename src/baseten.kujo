@@ -67,7 +67,7 @@ func chat_request(client, options) {
         case Err(error): { return {"ok":false,"message":redact(to_string(error),key)} }
         case Ok(response): {
             status := get(response,"_status",0)
-            if type(status) != "int" { return {"ok":false,"message":"Baseten returned an invalid HTTP status."} }
+            if type(status) != "int" || status < 100 || status > 599 { return {"ok":false,"message":"Baseten returned an invalid HTTP status."} }
             data := null
             try { data = parse_json(get(response,"_body","")) } except error { data = null }
             if status < 200 || status > 299 { return {"ok":false,"status_code":status,"data":redact_details(data,key)} }
