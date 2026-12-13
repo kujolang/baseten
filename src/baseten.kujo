@@ -3,6 +3,8 @@ func get(value, key, fallback) {
     return fallback
 }
 
+RESPONSE_LIMIT := 8388608
+
 func endpoint(value) {
     if type(value) != "string" { return "" }
     url := trim(value)
@@ -62,15 +64,23 @@ func chat_request(client, options) {
     if type(options) == "dict" { for field in keys(options) { payload[field] := options[field] } }
     if has_key(payload,"model") == 0 { payload["model"] := get(client,"model","") }
 
-    result := transport(base+"/chat/completions",{"method":"POST","timeout":get(client,"timeout",60.0),"redirects":"none","_headers":headers,"_body":to_json(payload)})
+    timeout := get(client,"timeout",60.0)
+    if (type(timeout) != "int" && type(timeout) != "float") || timeout <= 0 || timeout - timeout != 0 {
+        return {"ok":false,"message":"Baseten timeout must be a positive finite number."}
+    }
+    result := transport(base+"/chat/completions",{"method":"POST","timeout":timeout,"redirects":"none","max_response_bytes":RESPONSE_LIMIT,"_headers":headers,"_body":to_json(payload)})
     if type(result) != "result" { return {"ok":false,"message":"Baseten transport must return a Result."} }
     match result {
         case Err(error): { return {"ok":false,"message":redact(to_string(error),key)} }
         case Ok(response): {
             status := get(response,"_status",0)
             if type(status) != "int" || status < 100 || status > 599 { return {"ok":false,"message":"Baseten returned an invalid HTTP status."} }
+            raw := get(response,"_body","")
+            if type(raw) != "string" || byte_length(raw) > RESPONSE_LIMIT {
+                return {"ok":false,"status_code":status,"message":"Baseten returned an invalid or oversized response body."}
+            }
             data := null
-            try { data = parse_json(get(response,"_body","")) } except error { data = null }
+            try { data = parse_json(raw) } except error { data = null }
             if status < 200 || status > 299 { return {"ok":false,"status_code":status,"data":redact_details(data,key)} }
             if type(data) != "dict" { return {"ok":false,"status_code":status,"message":"Baseten returned a malformed JSON response."} }
             return {"ok":true,"status_code":status,"data":data}
